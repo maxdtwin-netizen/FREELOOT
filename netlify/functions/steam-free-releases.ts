@@ -1,4 +1,4 @@
-﻿import { eligibleSteamRelease, type SteamAppDetails, type SteamFeaturedItem, type SteamRelease } from '../../src/steamReleases';
+import { eligibleSteamRelease, type SteamAppDetails, type SteamFeaturedItem, type SteamRelease } from '../../src/steamReleases';
 
 type SearchCandidate = SteamFeaturedItem & { releaseDate: string };
 type SteamDetailsEnvelope = Record<string, { success?: boolean; data?: SteamAppDetails }>;
@@ -157,8 +157,11 @@ export default async function handler(_request: Request): Promise<Response> {
       const start = page * 50;
       const url = `https://store.steampowered.com/search/results/?query&start=${start}&count=50&sort_by=Released_DESC&maxprice=free&category1=998&infinite=1`;
       const searchResponse = await fetchSteam(url, controller.signal);
-      const html = await searchResponse.text();
-      const pageItems = parseSearchResults(html, checkedAt);
+      const searchData = await searchResponse.json() as { results_html?: unknown };
+      if (typeof searchData?.results_html !== 'string') {
+        throw new Error('Steam search returned an unexpected response format');
+      }
+      const pageItems = parseSearchResults(searchData.results_html, checkedAt);
 
       for (const item of pageItems) {
         const id = Number(item.id);

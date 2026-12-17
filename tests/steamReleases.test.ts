@@ -99,7 +99,7 @@ describe('Steam release request handling', () => {
   });
 
   it('returns no invented results for a valid empty Steam release source', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse({ new_releases: { items: [] } })));
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse({ results_html: '' })));
     const result = await handler(new Request('https://freeloot.test/.netlify/functions/steam-free-releases'));
     expect(result.status).toBe(200);
     await expect(result.json()).resolves.toMatchObject({ releases: [] });
@@ -134,10 +134,7 @@ describe('Steam release request handling', () => {
       if (url.includes('/search/results/')) {
         expect(url).toContain('maxprice=free');
         expect(url).toContain('category1=998');
-        return new Response(url.includes('start=0') ? searchHtml : '', {
-          status: 200,
-          headers: { 'Content-Type': 'text/html' },
-        });
+        return jsonResponse({ results_html: url.includes('start=0') ? searchHtml : '' });
       }
 
       if (url.includes('appids=31')) {
