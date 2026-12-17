@@ -196,16 +196,16 @@ Phase 1 was completed previously. Mobile remains out of scope. Phase 2 Milestone
 - Added Netlify's SPA rewrite to `/index.html` and response security headers: CSP scoped to the app and its required provider/font origins, `nosniff`, frame denial, strict referrer policy, a limited Permissions Policy, and HSTS.
 - Added `.gitignore` rules for dependencies, `dist`, `.netlify`, TS build metadata, and environment files. No `.env` file or environment variable usage was found; the secret-pattern scan reported no candidate keys. No debug logging or `dangerouslySetInnerHTML` use was found. Offer links use HTTPS validation/fixed CheapShark redirect construction and external links use `noopener noreferrer`.
 - Updated `README.md` to reflect that both GamerPower and CheapShark are enabled and added [DEPLOYMENT.md](DEPLOYMENT.md) with setup, cost guardrails, deployment checks, and rollback steps.
-- Both live API requests were tested over HTTPS with an `Origin` header: GamerPower and CheapShark returned HTTP 200 JSON with `Access-Control-Allow-Origin: *`. CheapShark's direct host request included a descriptive User-Agent. This verifies current endpoint CORS headers for browser-style cross-origin requests, not a deployed Netlify site.
+- Both live API requests were tested over HTTPS with an `Origin` header: GamerPower and CheapShark returned HTTP 200 JSON with `Access-Control-Allow-Origin: *`. CheapShark's direct host request included a descriptive User-Agent. The deployed browser session also loaded live offers independently from both providers.
 - Both providers remain enabled in `src/api.ts`; neither API uses a frontend secret. There are no production localhost URLs. The local-only `localhost` reference is the jsdom test origin; `0.0.0.0` is only the Vite development host setting.
-- Wishlist, Followed Games, Settings, and price history use browser localStorage and therefore work per exact origin/browser profile. Notifications use browser permission and require a secure context; Netlify HTTPS supports that after deployment.
+- Wishlist, Followed Games, Settings, and price history use browser localStorage and therefore work per exact origin/browser profile. Notifications use browser permission and require a secure context; the deployed site is HTTPS.
 
 ### Git and route status
 
-- Initialized a Git repository on `main` and committed the deployment-ready project locally. The working tree is clean. No remote is configured and nothing has been pushed. The host has no cached GitHub credential, and `gh` is unavailable.
-- The app currently has one document route, `/`. Its navigation views are React state, not deep URL routes. The Netlify fallback is prepared, but it does not add direct `/wishlist`, `/followed`, or `/settings` routing. Those paths have not been tested against a published site.
-- No Netlify site/account is connected. The signup flow's card requirement for the user's account is not verified. Current Netlify docs describe the Free plan as 300 monthly credits with a hard limit/no auto-recharge and say Free users are not charged; if the user's signup flow requests payment details, stop rather than enter them. The Free plan can pause projects at its limits. See [Netlify Free plan limits](https://docs.netlify.com/manage/billing/billing-for-credit-based-plans/credit-based-pricing-plans/) and [Netlify pricing](https://www.netlify.com/pricing/).
-- The user authorized publication. Local Git initialization and the first commit are complete. No GitHub repository or Netlify site was created, no push/deploy occurred, because GitHub authentication is unavailable in this execution environment (no cached credential; GitHub CLI absent). Netlify CLI is also absent and no authenticated Netlify connection is available.
+- GitHub: [public repository](https://github.com/maxdtwin-netizen/FREELOOT), branch `main`. The deployment source was pushed without force; `origin` points to this repository.
+- Netlify Free plan: project `freeloot-gaming-deals`, connected to the repository's `main` branch with automatic publishing. The billing page confirmed the Free plan and stated that no payment information is needed; no card is saved.
+- Live site: [https://freeloot-gaming-deals.netlify.app/](https://freeloot-gaming-deals.netlify.app/). The production deploy published successfully; an HTTPS HEAD check returned HTTP 200.
+- The app currently has one document route, `/`. Its navigation views are React state, not deep URL routes. The Netlify fallback serves the app shell, but does not add direct `/wishlist`, `/followed`, or `/settings` routing.
 
 ### Verification
 
@@ -215,15 +215,17 @@ Phase 1 was completed previously. Mobile remains out of scope. Phase 2 Milestone
 - `npm audit`: PASS — 0 vulnerabilities (host-network run).
 - `node --version`: `v26.15.0`; `npm --version`: `11.21.3`. Netlify is configured for Node 22; a Node 22 build was not run locally.
 - Netlify CLI and a TOML parser are not installed; no dependencies were added. The Netlify config was reviewed statically but has not been validated by Netlify's own build tooling.
-- No browser rendering, direct-route, Netlify-header, or deployed-domain localStorage/notification test was possible because no site has been published. The direct API/CORS check is live and is recorded above.
+- Native Chrome loaded the deployed site. The visual desktop layout rendered; search for `ANCIENT EVIL` returned one match, the Steam platform filter combined with that search showed the expected no-match state, and clearing search/platform filters restored 108 offers. GamerPower and CheapShark independently completed and showed 92 and 30 live offers at check time. Wishlist persistence, notifications and Netlify response headers were not separately verified after deployment.
 
 ### Deployment readiness
 
-The production configuration and local build are prepared. A clean local `main` commit exists, but the project is **not GitHub-connected or published**. Remaining blockers are authenticated access to create/check the public GitHub repository and connect Netlify. No payment information has been entered; proceed only on Netlify Free and stop if account authentication or payment details are required.
+The project is published and production-ready at [https://freeloot-gaming-deals.netlify.app/](https://freeloot-gaming-deals.netlify.app/), backed by the public GitHub repository at [https://github.com/maxdtwin-netizen/FREELOOT](https://github.com/maxdtwin-netizen/FREELOOT). Deployment uses the existing Netlify Free team; no payment details were requested or entered.
 
 
-### Publishing attempt (2026-12-17)
+### Publishing verification (2026-12-17)
 
-- `npm run typecheck`: PASS. `npm test`: PASS (5 files / 58 tests). `npm run build`: PASS (`dist/` produced).
-- `npm audit` first failed when the restricted environment could not resolve the npm registry; rerun with approved host network completed successfully: 0 vulnerabilities.
-- No GitHub or Netlify authentication was available. No repository was created, no remote was added, no code was pushed, and no site was deployed. Public HTTPS and deployed live-offer checks therefore remain untested.
+- `npm run typecheck`: PASS. `npm test`: PASS (5 files / 58 tests). `npm run build`: PASS (`dist/` produced). `npm audit`: PASS (0 vulnerabilities).
+- GitHub's authenticated browser session showed the repository name was available; the public repository was created without auto-generated files and the existing `main` branch was pushed without force.
+- Netlify confirmed the account was on Free and required no payment details. The connected `main` build used `npm run build` and `dist`, then published successfully.
+- HTTPS returned HTTP 200. Chrome loaded the site and both live providers populated the feed (92 GamerPower / 30 CheapShark offers at check time). Search and platform filtering/reset were exercised on the deployed site.
+- Remaining deployment checks: direct non-root SPA paths are not app routes; deployed wishlist persistence/notification behavior and response headers were not separately exercised.
