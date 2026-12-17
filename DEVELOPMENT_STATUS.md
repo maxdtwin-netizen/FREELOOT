@@ -229,3 +229,33 @@ The project is published and production-ready at [https://freeloot-gaming-deals.
 - Netlify confirmed the account was on Free and required no payment details. The connected `main` build used `npm run build` and `dist`, then published successfully.
 - HTTPS returned HTTP 200. Chrome loaded the site and both live providers populated the feed (92 GamerPower / 30 CheapShark offers at check time). Search and platform filtering/reset were exercised on the deployed site.
 - Remaining deployment checks: direct non-root SPA paths are not app routes; deployed wishlist persistence/notification behavior and response headers were not separately exercised.
+
+## New Free Releases feature (2026-12-17)
+
+### Implemented
+
+- Added a separate **New Free** navigation view with 7-day and 30-day windows, newest-first order, the existing global search, Steam store links, image fallbacks, genres, release dates, descriptions, attribution, loading/error/empty states, retry controls, and Retry-After countdown handling.
+- Listings are classified from Steam-provided fields into Free to Play, Free Promotion, Free Weekend, Demo, Playtest, or Free DLC. Paid products only qualify for temporary-free labels when Steam's release data has a zero current price and a positive original price; ambiguous/paid entries are excluded. Explicit valid promotion end timestamps are shown and expired entries are filtered. Unknown dates are omitted rather than guessed.
+- Added `netlify/functions/steam-free-releases.ts`. It fetches Steam's featured new-release list, deduplicates to at most 30 app IDs, checks each app's own Steam details with bounded concurrency, and returns only valid releases no older than 30 days. The function uses a six-hour shared cache and no API key, paid proxy, or added package. The browser only requests the same-origin function URL, so Steam CORS is not needed.
+- Added classification, release-window, duplicate, missing-field, request failure, empty feed, retry, and App navigation tests.
+
+### Steam source research and limitations
+
+- Valve's [ISteamApps documentation](https://partner.steamgames.com/doc/webapi/ISteamApps?l=english) marks the old public app list as deprecated. The replacement [IStoreService/GetAppList](https://partner.steamgames.com/doc/webapi/IStoreService) requires a Web API key and returns app IDs plus modification data, not a release-date/free-status feed. It cannot alone safely satisfy this feature.
+- The [Steam Web API Terms](https://steamcommunity.com/dev/apiterms) apply to documented Web API/Steam Data usage, require keeping keys confidential, and reserve Valve's right to change or discontinue access. The store endpoints `api/featuredcategories` and `api/appdetails` used here are first-party Steam Store JSON endpoints, but Valve does not publish a stable schema, rate limit, or explicit usage contract for them. This integration is a conservative best effort; its policy basis and longevity are not guaranteed. It does not scrape Steam HTML or use a third-party proxy.
+- Steam's `new_releases` featured list is limited to the entries Steam currently exposes (up to 30 here), so this is not a complete Steam release index. Steam's tested featured response did not contain review score/count fields; a read-only check of the app-reviews route returned HTML rather than JSON, so review figures are omitted rather than fabricated.
+- Live checks performed directly against Steam: `featuredcategories` returned HTTP 200 JSON with 30 entries containing app IDs, names, prices, and artwork; `appdetails` returned HTTP 200 JSON with `type`, `is_free`, release date, genre, description, and artwork for a known app, and a sampled paid recent app was correctly marked `is_free: false`. The official `newreleases.xml` RSS URL returned XML, but its items were news posts with old publication dates rather than dependable app-release records, so it was not used.
+- A one-time live run of the function bundled locally with esbuild made the bounded Steam requests and returned HTTP 200 in 1.79s with two currently eligible Free to Play releases. This confirms live endpoint parsing and current free-game classification for those returned items; it does not verify Netlify's deployed runtime or external navigation.
+- The Netlify Function is not yet deployed or exercised through Netlify's runtime. Netlify build packaging and production cache behavior remain unverified. A plain Vite server does not serve the function; local end-to-end testing needs Netlify CLI (`npx netlify-cli dev`) or a deployment.
+
+### Verification for this feature
+
+- `npm run typecheck`: PASS (includes the Netlify function source).
+- `npm test`: PASS — 7 files, 76 tests.
+- `npm run build`: PASS (Vite 6.4.6 generated `dist/`; TypeScript completed first).
+- `npm audit`: PASS — 0 vulnerabilities.
+- No production deployment or browser rendering was performed for this change.
+
+### Deployment readiness
+
+The frontend and function code are implemented and covered by local tests. Treat the feature as **not production-verified yet** until Netlify packages and runs the function successfully. Steam's endpoints are undocumented and current coverage is capped at Steam's featured new-release list; those are material limitations.

@@ -72,6 +72,18 @@ describe('FREELOOT offer discovery UI', () => {
     expect(fetchProvider).toHaveBeenCalledWith('CheapShark', expect.any(AbortSignal));
   });
 
+  it('opens the separate Steam release view without changing provider requests', async () => {
+    vi.mocked(fetchProvider).mockImplementation(async () => ({ offers: [], checkedAt: 1000 }));
+    const steamFetch = vi.fn().mockResolvedValue({ ok: true, status: 200, headers: { get: () => null }, json: async () => ({ releases: [], checkedAt: 1000 }) });
+    vi.stubGlobal('fetch', steamFetch);
+    render(<App />);
+    fireEvent.click(screen.getByRole('button', { name: 'New Free' }));
+    expect(await screen.findByRole('heading', { name: 'New Free Releases' })).toBeInTheDocument();
+    expect(await screen.findByText('No verified free releases in this period')).toBeInTheDocument();
+    expect(steamFetch).toHaveBeenCalledWith('/.netlify/functions/steam-free-releases', expect.objectContaining({ headers: { Accept: 'application/json' } }));
+    expect(fetchProvider).toHaveBeenCalledTimes(2);
+  });
+
   it('filters expired offers from both providers before counts and featured selection', async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-01-01T00:00:00Z'));

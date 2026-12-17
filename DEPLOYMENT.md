@@ -9,15 +9,18 @@
 
 ## Build configuration
 
-The repository root `netlify.toml` configures the static Vite deployment:
+The repository root `netlify.toml` configures the Vite site and a single Netlify Function:
 
 | Setting | Value |
 | --- | --- |
 | Build command | `npm run build` |
 | Publish directory | `dist` |
 | Node.js build version | `22` |
+| Function directory | `netlify/functions` |
 
-It also configures the SPA app-shell rewrite and response security headers. No backend, server functions, API keys, environment variables, or proxy are used. Both GamerPower and CheapShark remain enabled and are requested directly by the browser over HTTPS. CheapShark's browser-native User-Agent usage was confirmed permitted by the user.
+It also configures the SPA app-shell rewrite and response security headers. The Steam release function calls Steam Store endpoints from Netlify; the browser calls only the same-origin function URL. No API key, environment variable, paid proxy, or extra dependency is used. Both GamerPower and CheapShark remain enabled and are requested directly by the browser over HTTPS. CheapShark's browser-native User-Agent usage was confirmed permitted by the user.
+
+Netlify's current Free plan includes a monthly hard-capped credit allowance; the function is edge-cached for six hours and checks at most 30 Steam release entries per cache refresh. No paid add-ons or auto-recharge are configured. Steam Store endpoint request limits are unpublished, so the function is deliberately bounded, but Steam-side restrictions may still change.
 
 ## Updating the site
 
@@ -39,6 +42,8 @@ Open the site's **Deploys** page in Netlify to follow the build. A failed build 
 The deployed HTTPS root returned HTTP 200 and loaded in Chrome. At verification time, GamerPower and CheapShark independently returned live offers (92 and 30 respectively). Search and platform filtering/reset were exercised on the deployed site. Wishlist, notifications, deployed response headers, and navigation to external offer destinations were not separately verified.
 
 The app currently has one document route, `/`. Discover, Wishlist, Followed Games, and Settings are in-app views and do not have direct deep-link URLs. Personal data is stored in browser `localStorage` for the exact site origin and browser profile; it does not sync across devices or preview/custom-domain origins. Browser notifications require explicit opt-in and work only while FREELOOT is open.
+
+Steam's documented public app list is deprecated, and its recommended replacement is not an unrestricted public release feed. The feature therefore relies on Steam-owned but undocumented Store JSON endpoints for the featured new-release list and individual app details. Steam has not published a stable schema or usage limit for these endpoints. The RSS feed was also checked but yielded news posts, not usable app release records. Current featured-list coverage is limited, and review scores/counts are omitted because the tested release payload does not provide them. The Netlify Function is typechecked and unit-tested locally; its packaging and outbound Steam access have not yet been verified by a Netlify production deploy.
 
 ## Rollback
 

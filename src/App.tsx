@@ -8,6 +8,7 @@ import {
   toggleSavedGame, unseenNotifications, type LocalNotification, type LocalPersonalData, type SavedGame,
 } from './personalization';
 import './style.css';
+import SteamReleasesPage from './SteamReleasesPage';
 
 type ProviderState = {
   loading: boolean;
@@ -270,7 +271,7 @@ const categories = ['All offers', 'Free Game', 'Giveaway', 'Discount', 'DLC / In
 const platforms = ['All platforms', 'PC', 'Steam', 'PlayStation', 'Xbox', 'Nintendo Switch', 'Android'];
 
 function App() {
-  const [activeView, setActiveView] = useState<'discover' | PersonalView | 'settings'>('discover');
+  const [activeView, setActiveView] = useState<'discover' | PersonalView | 'settings' | 'steam-releases'>('discover');
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState('All offers');
   const [platform, setPlatform] = useState('All platforms');
@@ -353,7 +354,7 @@ function App() {
     if (typeof offersSection?.scrollIntoView === 'function') offersSection.scrollIntoView({ behavior: 'smooth' });
   };
   const clearFilters = () => { setQuery(''); setCategory('All offers'); setPlatform('All platforms'); };
-  const navigate = (view: 'discover' | PersonalView | 'settings') => { setDetailKey(null); setActiveView(view); };
+  const navigate = (view: 'discover' | PersonalView | 'settings' | 'steam-releases') => { setDetailKey(null); setActiveView(view); };
 
   const isSaved = (key: string) => { const group = allValidGroups.find(item => item.key === key); return !!group && personalData.wishlist.some(entry => matchesSavedGame(entry, [group])); };
   const isFollowed = (key: string) => { const group = allValidGroups.find(item => item.key === key); return !!group && personalData.followed.some(entry => matchesSavedGame(entry, [group])); };
@@ -403,6 +404,7 @@ function App() {
         <button onClick={() => browseCategory('Free Game')}>Free Games</button>
         <button onClick={() => browseCategory('Giveaway')}>Giveaways</button>
         <button onClick={() => browseCategory('Discount')}>Deals</button>
+        <button className={activeView === 'steam-releases' ? 'active' : ''} onClick={() => navigate('steam-releases')}>New Free</button>
         <button className={activeView === 'wishlist' ? 'active' : ''} onClick={() => navigate('wishlist')}>Wishlist{personalData.wishlist.length > 0 && <small>{personalData.wishlist.length}</small>}</button>
         <button className={activeView === 'followed' ? 'active' : ''} onClick={() => navigate('followed')}>Followed{personalData.followed.length > 0 && <small>{personalData.followed.length}</small>}</button>
         <button className={activeView === 'settings' ? 'active' : ''} onClick={() => navigate('settings')}>Settings</button>
@@ -468,6 +470,8 @@ function App() {
         {(activeView === 'wishlist' || activeView === 'followed') && <PersonalGamesPage view={activeView} entries={activeView === 'wishlist' ? personalData.wishlist : personalData.followed} groups={allValidGroups} waiting={gamerPower.loading || cheapShark.loading} unavailable={Boolean(gamerPower.error || cheapShark.error)} priceHistory={personalData.priceObservations} isSaved={isSaved} isFollowed={isFollowed} onDetails={setDetailKey} onWishlist={toggleWishlist} onFollow={toggleFollowed} onRemove={entry => removePersonalGame(activeView, entry)} />}
 
         {activeView === 'settings' && <SettingsPage enabled={personalData.notificationsEnabled} message={notificationMessage} storageAvailable={storageAvailable} onEnable={() => void enableNotifications()} onDisable={disableNotifications} onClear={clearLocalData} />}
+
+        {activeView === 'steam-releases' && <SteamReleasesPage query={query} />}
 
         <section className="sources-section" id="sources"><div className="section-bar"><div><span className="section-kicker">TRANSPARENT SOURCES</span><h2>Where offers come from</h2></div></div><ProviderPanel name="GamerPower" data={currentGamerPower} /><ProviderPanel name="CheapShark" data={currentCheapShark} /></section>
         <footer className="site-footer"><a className="brand" href="#top"><span className="logo">F</span>REE<span>LOOT</span></a><p>Offers come from third-party sources and can change or expire. Check the source before claiming.</p><span>FREELOOT © 2026</span></footer>
