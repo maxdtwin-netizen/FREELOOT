@@ -106,15 +106,57 @@ describe('Steam release request handling', () => {
   });
 
   it('isolates malformed Steam details and returns a real eligible result', async () => {
-    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+    const releaseDate = new Date().toLocaleDateString('en-US', {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+      timeZone: 'UTC',
+    });
+
+    const searchHtml = `
+      <a href="https://store.steampowered.com/app/31/"
+         data-ds-appid="31" class="search_result_row">
+        <div class="search_name"><span class="title">Verified Free Game</span></div>
+        <div class="search_released responsive_secondrow">${releaseDate}</div>
+        <div class="search_price_discount_combined" data-price-final="0"></div>
+      </a>
+      <a href="https://store.steampowered.com/app/32/"
+         data-ds-appid="32" class="search_result_row">
+        <div class="search_name"><span class="title">Malformed Game</span></div>
+        <div class="search_released responsive_secondrow">${releaseDate}</div>
+        <div class="search_price_discount_combined" data-price-final="0"></div>
+      </a>
+    `;
+
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
-      if (url.includes('featuredcategories')) return jsonResponse({ new_releases: { items: [item(31), item(32)] } });
-      if (url.includes('appids=31')) return jsonResponse({ '31': { success: true, data: details({ name: 'Verified Free Game' }) } });
+
+      if (url.includes('/search/results/')) {
+        expect(url).toContain('maxprice=free');
+        expect(url).toContain('category1=998');
+        return new Response(url.includes('start=0') ? searchHtml : '', {
+          status: 200,
+          headers: { 'Content-Type': 'text/html' },
+        });
+      }
+
+      if (url.includes('appids=31')) {
+        return jsonResponse({
+          '31': { success: true, data: details({ name: 'Verified Free Game' }) },
+        });
+      }
+
       return jsonResponse({ '32': { success: false } });
-    }));
+    });
+
+    vi.stubGlobal('fetch', fetchMock);
+
     const result = await handler(new Request('https://freeloot.test/.netlify/functions/steam-free-releases'));
+
     expect(result.status).toBe(200);
-    expect((await result.json()).releases.map((release: SteamRelease) => release.title)).toEqual(['Verified Free Game']);
+    expect((await result.json()).releases.map((release: SteamRelease) => release.title))
+      .toEqual(['Verified Free Game']);
+    expect(fetchMock).toHaveBeenCalled();
   });
 
   it('reports Steam outages instead of returning a false empty state', async () => {

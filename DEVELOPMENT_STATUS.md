@@ -254,8 +254,38 @@ The project is published and production-ready at [https://freeloot-gaming-deals.
 - `npm test`: PASS — 7 files, 76 tests.
 - `npm run build`: PASS (Vite 6.4.6 generated `dist/`; TypeScript completed first).
 - `npm audit`: PASS — 0 vulnerabilities.
-- No production deployment or browser rendering was performed for this change.
+- The Steam function was later exercised through the published site: the production page rendered two real Steam releases through the Netlify Function, as recorded above.
 
 ### Deployment readiness
 
-The frontend and function code are implemented, covered by local tests, and have been exercised through the published Netlify site with live Steam results. Steam's endpoints are undocumented and current coverage is capped at Steam's featured new-release list; those are material limitations.
+The frontend and function code are implemented, covered by local tests, and exercised through the published Netlify site with live Steam results. Steam's endpoints are undocumented and current coverage is capped at Steam's featured new-release list; those are material limitations.
+
+## Epic Games Store giveaway coverage (2026-12-17)
+
+### Implemented
+
+- Added the independent `Epic Games Store` provider using a Netlify Function. The browser requests only `/.netlify/functions/epic-free-games`; GamerPower and CheapShark continue to load and fail independently.
+- The function requests Epic's first-party `freeGamesPromotions` JSON endpoint for a validated two-letter country code. The browser derives that code from its locale, with US fallback. Epic's response is cached for 15 minutes (`max-age=120`, `s-maxage=900`, stale-while-revalidate 1 hour); the client refreshes Epic at a 15-minute interval and honors Retry-After on HTTP 429 responses.
+- Only offers in Epic's free-games catalog with `ACTIVE` status, a real current promotion window, and `discountPercentage: 0` are eligible. Upcoming, expired, inactive, unrelated catalog items, duplicate IDs, invalid URLs, and unsafe/non-Epic artwork are excluded. Valid offers retain provider ID, title, supplied description/artwork, official product URL, start/end timestamps, region and positive original price only when the payload provides one.
+- Epic listings are classified **Free Promotion**, never permanent **Free Game**. They appear in the Free Games category/shelf with the explicit Free Promotion label and in Free Promotions. Exact-title duplicate groups preserve Epic and other provider links. Existing expiration filtering and timer remove the listing when its promotion ends, even if the page remains open.
+- Epic source attribution, regional label, last successful check time, loading/error/empty states, and a provider-specific retry button/countdown are shown independently from existing sources.
+
+### Live regression check: My Time at Sandrock
+
+- Direct requests to Epic's first-party endpoint returned HTTP 200 for both US and Poland. Both returned **My Time at Sandrock**, status `ACTIVE`, `freegames` category, `discountPercentage: 0`, and the same promotion window: **2026-12-17 16:00 UTC through 2026-12-18 16:00 UTC**.
+- A local bundled invocation of the real Netlify Function against the live Poland response returned HTTP 200 with the Epic region, title, exact start/end timestamps, **Free Promotion**, and `https://store.epicgames.com/p/my-time-at-sandrock`. Epic's endpoint reported zero for both original/current price, so FREELOOT correctly omits an original price rather than inventing one. The official Epic product page independently showed the same end time and an original price of $39.99; that page price is not part of the free-promotions endpoint payload and is therefore not presented as API-supplied data.
+- Epic's returned artwork URL passed an HTTP HEAD check (200). PowerShell's HEAD request to the store page returned 403, while the official page itself was verified through a web read to resolve the correct My Time at Sandrock page. No browser click-through navigation was performed.
+
+### Provider and terms limitations
+
+- Epic's official [Free Games page](https://store.epicgames.com/en-US/free-games) is backed by the first-party `store-site-backend-static-ipv4.ak.epicgames.com/freeGamesPromotions` endpoint. Epic does not publish this as a stable public API or document schema/rate limits. Epic's general Terms of Service say Epic Games Store is governed by separate store terms; the EGS EULA also does not document this endpoint's API contract. The integration uses only Epic-owned store JSON, applies low request frequency and cache controls, and has no credentials, paid service, scraping, or third-party proxy. Epic can change or restrict the endpoint without notice; continued availability is not guaranteed.
+- Country selection follows the browser locale and may not always match the user's actual storefront account country. Epic is queried with that country and the interface identifies which country was checked; users should confirm regional eligibility on Epic before claiming.
+- Epic's current free-games listing exposes only live promotional catalog items; it does not promise a complete record of every giveaway or historical promotion. When the source does not return a positive original price, FREELOOT omits it.
+
+### Verification
+
+- `npm run typecheck`: PASS.
+- `npm test`: PASS — 8 files / 87 tests (includes Sandrock classification, dates, eligibility, region, URL safety, expiry removal while open, provider failure isolation, Netlify function response and Retry-After handling; existing 76 tests retained).
+- Live Epic endpoint checks: HTTP 200 for US and PL; real Netlify Function local bundle HTTP 200 with Sandrock; Epic artwork HTTP HEAD 200.
+- `npm run build` and `npm audit`: pending final run after implementation.
+- Production deployment/browser rendering for this Epic change: pending push and Netlify publication.

@@ -1,6 +1,6 @@
 import type { Offer } from './api';
 
-export type OfferType = 'Free Game' | 'Giveaway' | 'Discount' | 'DLC / In-game content' | 'Free weekend / access promotion' | 'Other';
+export type OfferType = 'Free Game' | 'Free Promotion' | 'Giveaway' | 'Discount' | 'DLC / In-game content' | 'Free weekend / access promotion' | 'Other';
 export type DiscoverySection = 'Free Game' | 'Giveaway' | 'Free Promotions' | 'Best Deals';
 export type OfferGroup = { key: string; offers: Offer[]; primary: Offer; titleKey: string };
 
@@ -8,6 +8,7 @@ const freeToKeep = /\bfree(?: game)? to keep(?: (?:forever|permanently))?\b|\bke
 const accessPromotion = /\bfree weekend\b|\bplaytest\b|\bbeta (?:access|key|weekend)\b|\bfree beta\b|\blimited[- ]time access\b/i;
 
 export function classifyOffer(offer: Offer): OfferType {
+  if (offer.source === 'Epic Games Store') return 'Free Promotion';
   if (offer.source === 'CheapShark') {
     if (offer.salePriceValue === 0 && (offer.normalPriceValue ?? 0) > 0) return 'Giveaway';
     if ((offer.salePriceValue !== undefined && offer.normalPriceValue !== undefined && offer.salePriceValue < offer.normalPriceValue)
@@ -50,11 +51,12 @@ function identityConflict(a: Offer, b: Offer): boolean {
 function primaryScore(offer: Offer): number {
   switch (classifyOffer(offer)) {
     case 'Free Game': return 0;
-    case 'Giveaway': return 1;
-    case 'Free weekend / access promotion': return 2;
-    case 'DLC / In-game content': return 3;
-    case 'Discount': return 4;
-    default: return 5;
+    case 'Free Promotion': return 1;
+    case 'Giveaway': return 2;
+    case 'Free weekend / access promotion': return 3;
+    case 'DLC / In-game content': return 4;
+    case 'Discount': return 5;
+    default: return 6;
   }
 }
 
@@ -93,7 +95,7 @@ export function filterOfferGroups(groups: OfferGroup[], options: { query: string
   return groups.flatMap(group => {
     const matching = group.offers.filter(offer => {
       const type = classifyOffer(offer);
-      const categoryMatches = options.category === 'All offers' || type === options.category;
+      const categoryMatches = options.category === 'All offers' || type === options.category || (options.category === 'Free Game' && type === 'Free Promotion');
       const platformMatches = options.platform === 'All platforms' || offer.platforms.some(value => value.toLowerCase().includes(options.platform.toLowerCase()));
       const textMatches = !query || `${offer.title} ${offer.description}`.toLowerCase().includes(query);
       return categoryMatches && platformMatches && textMatches;
@@ -107,7 +109,8 @@ export function groupsForSection(groups: OfferGroup[], section: DiscoverySection
     const matching = group.offers.filter(offer => {
       const type = classifyOffer(offer);
       if (section === 'Best Deals') return type === 'Discount';
-      if (section === 'Free Promotions') return type === 'Giveaway' || type === 'DLC / In-game content' || type === 'Free weekend / access promotion';
+      if (section === 'Free Promotions') return type === 'Free Promotion' || type === 'Giveaway' || type === 'DLC / In-game content' || type === 'Free weekend / access promotion';
+      if (section === 'Free Game') return type === 'Free Game' || type === 'Free Promotion';
       return type === section;
     });
     return matching.length ? [{ ...group, offers: matching, primary: choosePrimary(matching) }] : [];

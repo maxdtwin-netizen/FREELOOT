@@ -1,9 +1,10 @@
-export type Offer = { id:string; title:string; description:string; image?:string; url:string; source:string; category:string; platforms:string[]; checkedAt:number; price?:string; priceOriginal?:string; discount?:string; discountPercent?:number; salePriceValue?:number; normalPriceValue?:number; dealRating?:number; releaseDateMs?:number; steamAppId?:string; providerGameId?:string; internalName?:string; storeId?:string; storeName?:string; currency?:string; endDate?:string; availabilityStatus?:string; isOnSale?:boolean };
-export type ProviderResult = { offers:Offer[]; checkedAt:number };
-export type ProviderName = 'GamerPower'|'CheapShark';
+export type Offer = { id:string; title:string; description:string; image?:string; url:string; source:string; category:string; platforms:string[]; checkedAt:number; price?:string; priceOriginal?:string; discount?:string; discountPercent?:number; salePriceValue?:number; normalPriceValue?:number; dealRating?:number; releaseDateMs?:number; steamAppId?:string; providerGameId?:string; internalName?:string; storeId?:string; storeName?:string; currency?:string; startDate?:string; endDate?:string; availabilityStatus?:string; isOnSale?:boolean };
+export type ProviderResult = { offers:Offer[]; checkedAt:number; region?:string };
+export type ProviderName = 'GamerPower'|'CheapShark'|'Epic Games Store';
 export const providers: Record<ProviderName,{url:string; attribution:string; timeoutMs:number}> = {
  GamerPower:{url:'https://www.gamerpower.net/api/giveaways',attribution:'GamerPower',timeoutMs:10000},
- CheapShark:{url:'https://www.cheapshark.com/api/1.0/deals?pageSize=30&sortBy=Deal%20Rating',attribution:'CheapShark',timeoutMs:10000}
+ CheapShark:{url:'https://www.cheapshark.com/api/1.0/deals?pageSize=30&sortBy=Deal%20Rating',attribution:'CheapShark',timeoutMs:10000},
+ 'Epic Games Store':{url:'/.netlify/functions/epic-free-games',attribution:'Epic Games Store',timeoutMs:10000}
 };
 const text=(v:unknown)=>typeof v==='string'?v:typeof v==='number'&&Number.isFinite(v)?String(v):'';
 export class ProviderRequestError extends Error { constructor(message:string, public readonly status?:number, public readonly retryAfterMs?:number){super(message);this.name='ProviderRequestError'} }
@@ -12,6 +13,25 @@ function timedSignal(parent:AbortSignal|undefined,ms:number){const c=new AbortCo
 export async function fetchProvider(name:ProviderName, signal?:AbortSignal):Promise<ProviderResult>{
  const timed=timedSignal(signal,providers[name].timeoutMs);
  try{
+  if(name==='Epic Games Store'){
+   let country='US';
+   try { const region=Intl.DateTimeFormat().resolvedOptions().locale.match(/-([A-Z]{2})(?:-|$)/i)?.[1]; if(region)country=region.toUpperCase(); } catch { /* Use the US fallback when locale data is unavailable. */ }
+   let response:Response;
+   try { response=await fetch(`${providers[name].url}?country=${encodeURIComponent(country)}`,{signal:timed.signal,headers:{Accept:'application/json'}}); }
+   catch(error){if(signal?.aborted)throw error;if(timed.signal.aborted)throw new ProviderRequestError('Request timed out');throw new ProviderRequestError('Epic Games Store network request failed')}
+   if(!response.ok){const retryAfter=retryDelay(response.headers.get('Retry-After'));throw new ProviderRequestError(response.status===429?'Rate limited by Epic Games Store':`Epic Games Store returned HTTP ${response.status}`,response.status,retryAfter)}
+   let payload:unknown;try{payload=await response.json()}catch{throw new ProviderRequestError('Epic Games Store returned invalid JSON',response.status)}
+   const result=payload&&typeof payload==='object'?payload as {offers?:unknown;checkedAt?:unknown;country?:unknown}:{};
+   if(!Array.isArray(result.offers))throw new ProviderRequestError('Unexpected Epic Games Store response',response.status);
+   const checkedAt=typeof result.checkedAt==='number'&&Number.isFinite(result.checkedAt)?result.checkedAt:Date.now();
+   const offers=result.offers.map((raw:unknown):Offer|undefined=>{
+    const x=raw&&typeof raw==='object'?raw as Record<string,unknown>:{};
+    const id=text(x.id);const title=text(x.title);const url=text(x.url);const price=finitePrice(x.priceOriginal);const currency=text(x.currency)||'USD';
+    if(!id.startsWith('epic-')||!title||!safeEpicStoreUrl(url))return undefined;
+    return {id,title,description:text(x.description),image:safeEpicImage(text(x.image)),url,source:'Epic Games Store',category:'Free Promotion',platforms:['PC'],checkedAt,startDate:text(x.startDate),endDate:text(x.endDate),availabilityStatus:text(x.availabilityStatus),price:'Free',priceOriginal:price!==undefined?`${currency} ${price.toFixed(2)}`:undefined,discount:price!==undefined?'100% off':undefined,discountPercent:price!==undefined?100:undefined,salePriceValue:0,normalPriceValue:price,currency} as Offer;
+   }).filter((offer):offer is Offer=>Boolean(offer));
+   return {checkedAt,offers,region:text(result.country)||country};
+  }
   let response:Response;
   try { response=await fetch(providers[name].url,{signal:timed.signal,headers:{Accept:'application/json'}}); }
   catch(e){if(signal?.aborted)throw e;if(timed.signal.aborted)throw new ProviderRequestError('Request timed out');throw new ProviderRequestError('Network request failed')}
@@ -28,5 +48,7 @@ export async function fetchProvider(name:ProviderName, signal?:AbortSignal):Prom
 }
 function cheapSharkRedirect(dealId:string){let decoded=dealId;try{decoded=decodeURIComponent(dealId)}catch{}return `https://www.cheapshark.com/redirect?dealID=${encodeURIComponent(decoded)}`}
 export function safeHttpUrl(value:string){try{return new URL(value).protocol==='https:'}catch{return false}}
+function safeEpicImage(value:string){try{const url=new URL(value);return url.protocol==='https:'&&url.hostname==='cdn1.epicgames.com'?url.href:undefined}catch{return undefined}}
+function safeEpicStoreUrl(value:string){try{const url=new URL(value);return url.protocol==='https:'&&url.hostname==='store.epicgames.com'&&/^\/p\/[a-z0-9][a-z0-9-]*$/i.test(url.pathname)}catch{return false}}
 function finitePrice(value:unknown){const parsed=typeof value==='number'?value:typeof value==='string'&&value.trim()!==''?Number(value):NaN;return Number.isFinite(parsed)&&parsed>=0?parsed:undefined}
 

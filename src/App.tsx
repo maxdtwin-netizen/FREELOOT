@@ -16,21 +16,24 @@ type ProviderState = {
   offers: Offer[];
   checkedAt: number | null;
   retryAt: number | null;
+  region?: string;
   disabled?: boolean;
 };
 
 const initialState: ProviderState = { loading: true, error: null, offers: [], checkedAt: null, retryAt: null };
 
-function useProvider(name: ProviderName) {
+function useProvider(name: ProviderName, refreshMs?: number) {
   const [state, setState] = useState<ProviderState>(initialState);
   const [attempt, setAttempt] = useState(0);
   const [now, setNow] = useState(Date.now());
+  const stateRef = useRef(state);
+  stateRef.current = state;
 
   useEffect(() => {
     const controller = new AbortController();
     setState(current => ({ ...current, loading: true, error: null, disabled: false }));
     fetchProvider(name, controller.signal)
-      .then(result => setState({ loading: false, error: null, offers: result.offers, checkedAt: result.checkedAt, retryAt: null }))
+      .then(result => setState({ loading: false, error: null, offers: result.offers, checkedAt: result.checkedAt, retryAt: null, region: result.region }))
       .catch((error: unknown) => {
         if (error instanceof Error && error.name === 'AbortError') return;
         const retryAfter = error instanceof ProviderRequestError ? error.retryAfterMs : undefined;
@@ -43,6 +46,15 @@ function useProvider(name: ProviderName) {
       });
     return () => controller.abort();
   }, [name, attempt]);
+
+  useEffect(() => {
+    if (!refreshMs) return;
+    const timer = window.setInterval(() => {
+      const current = stateRef.current;
+      if (!current.loading && (!current.retryAt || Date.now() >= current.retryAt)) setAttempt(value => value + 1);
+    }, refreshMs);
+    return () => window.clearInterval(timer);
+  }, [refreshMs]);
 
   useEffect(() => {
     if (!state.retryAt) return;
@@ -68,6 +80,7 @@ function browserStorageAvailable() {
 function offerLabel(offer: Offer) {
   switch (classifyOffer(offer)) {
     case 'Free Game': return 'FREE GAME';
+    case 'Free Promotion': return 'FREE PROMOTION';
     case 'Giveaway': return offer.source === 'CheapShark' && offer.salePriceValue === 0 ? 'FREE PROMO' : 'GIVEAWAY';
     case 'Discount': return 'DISCOUNT';
     case 'DLC / In-game content': return 'DLC / IN-GAME';
@@ -77,7 +90,7 @@ function offerLabel(offer: Offer) {
 }
 function offerLabelClass(offer: Offer) {
   const type = classifyOffer(offer);
-  return type === 'Discount' ? 'discount' : type === 'DLC / In-game content' ? 'content' : type === 'Free weekend / access promotion' ? 'access' : type === 'Free Game' ? 'free-game' : type === 'Giveaway' ? 'giveaway' : 'other';
+  return type === 'Discount' ? 'discount' : type === 'DLC / In-game content' ? 'content' : type === 'Free weekend / access promotion' ? 'access' : type === 'Free Game' ? 'free-game' : type === 'Free Promotion' ? 'free-promotion' : type === 'Giveaway' ? 'giveaway' : 'other';
 }
 
 function GameActions({ saved, followed, onWishlist, onFollow }: { saved: boolean; followed: boolean; onWishlist: () => void; onFollow: () => void }) {
@@ -109,6 +122,7 @@ function OfferCard({ offer, relatedOffers = [], onDetails, groupKey, priceHistor
         <p className="offer-description">{offer.description || 'View the source for offer details.'}</p>
         <div className="offer-details">
           <span>{offer.platforms.join(' · ') || 'Platform details at source'}</span>
+          {offer.startDate && !Number.isNaN(Date.parse(offer.startDate)) && <time>Starts {new Date(offer.startDate).toLocaleString()}</time>}
           {offer.endDate && parsedEndDate !== undefined && <time>Ends {offer.endDate}</time>}
         </div>
         {(offer.price || offer.discount) && <div className="offer-price">{offer.price && <strong>{offer.price}</strong>}{offer.priceOriginal && offer.discount && <del>{offer.priceOriginal}</del>}{offer.discount && <span>{offer.discount}</span>}</div>}
@@ -135,7 +149,7 @@ function DiscoveryShelves({ groups, loading, onDetails, priceHistory, isSaved, i
 }) {
   const sections: { name: DiscoverySection | 'Featured Offers'; title: string; detail: string }[] = [
     { name: 'Featured Offers', title: 'Featured Offers', detail: 'Strong current offers, with free claims prioritized over discounts.' },
-    { name: 'Free Game', title: 'Free Games', detail: 'Games with clear evidence that a claimed copy is yours to keep.' },
+    { name: 'Free Game', title: 'Free Games', detail: 'Permanent free-to-play games and current free-to-claim promotions, labeled separately.' },
     { name: 'Giveaway', title: 'Giveaways', detail: 'Limited-time game claims; the source does not establish permanent ownership.' },
     { name: 'Free Promotions', title: 'Free Promotions', detail: 'Free DLC, in-game content, giveaways and temporary access.' },
     { name: 'Best Deals', title: 'Best Deals', detail: 'Current discounts ranked by provider price data.' },
@@ -147,7 +161,7 @@ function DiscoveryShelves({ groups, loading, onDetails, priceHistory, isSaved, i
       <div className="shelf-heading"><div><span className="section-kicker">LIVE DISCOVERY</span><h2>{section.title}</h2><p>{section.detail}</p></div><span>{sectionGroups.length} {sectionGroups.length === 1 ? 'OFFER' : 'OFFERS'}</span></div>
       {offers.length > 0 ? <div className="offer-grid">{offers.map(group => <OfferGroupCard key={group.key} group={group} onDetails={() => onDetails(group.key)} priceHistory={priceHistory} saved={isSaved(group.key)} followed={isFollowed(group.key)} onWishlist={() => onWishlist(group)} onFollow={() => onFollow(group)} />)}</div>
         : <p className="shelf-empty" role="status">{loading ? 'Checking live sources…' : section.name === 'Free Game'
-          ? 'No current offer confirms permanent free-to-keep ownership. A “Game” giveaway or a free claim may still be temporary; see Giveaways and Free Promotions.'
+          ? 'No permanent free-to-play games or current free-claim promotions are available.'
           : `No current ${section.title.toLowerCase()} found in the valid provider offers.`}</p>}
     </section>;
   })}</div>;
@@ -250,8 +264,8 @@ function ProviderPanel({ name, data }: { name: ProviderName; data: ReturnType<ty
       <div className="provider-heading">
         <div><span className="section-kicker">{data.disabled ? 'SOURCE STATUS' : 'LIVE SOURCE'}</span><h2>{name}</h2></div>
         <div className="provider-meta">
-          <span>{data.disabled ? 'Temporarily disabled' : data.loading ? 'Checking…' : data.error ? 'Unavailable' : `Updated ${timestamp(data.checkedAt)}`}</span>
-          <a href={name === 'GamerPower' ? 'https://www.gamerpower.net' : 'https://www.cheapshark.com'} target="_blank" rel="noopener noreferrer">Source ↗</a>
+          <span>{data.disabled ? 'Temporarily disabled' : data.loading ? 'Checking…' : data.error ? 'Unavailable' : `Updated ${timestamp(data.checkedAt)}${data.region ? ` · Region ${data.region}` : ''}`}</span>
+          <a href={name === 'GamerPower' ? 'https://www.gamerpower.net' : name === 'CheapShark' ? 'https://www.cheapshark.com' : 'https://store.epicgames.com/free-games'} target="_blank" rel="noopener noreferrer">Source ↗</a>
         </div>
       </div>
       {data.disabled
@@ -283,8 +297,9 @@ function App() {
   const deliveredEvents = useRef(new Set<string>());
   const gamerPower = useProvider('GamerPower');
   const cheapShark = useProvider('CheapShark');
+  const epicGames = useProvider('Epic Games Store', 15 * 60 * 1000);
   const [clockNow, setClockNow] = useState(Date.now());
-  const providerOffers = useMemo(() => [...gamerPower.offers, ...cheapShark.offers], [gamerPower.offers, cheapShark.offers]);
+  const providerOffers = useMemo(() => [...gamerPower.offers, ...cheapShark.offers, ...epicGames.offers], [gamerPower.offers, cheapShark.offers, epicGames.offers]);
   const nextExpiration = useMemo(() => providerOffers
     .map(offer => parseOfferExpiration(offer.endDate))
     .filter((timestamp): timestamp is number => timestamp !== undefined && timestamp > clockNow)
@@ -298,7 +313,8 @@ function App() {
 
   const currentGamerPower = useMemo(() => ({ ...gamerPower, offers: gamerPower.offers.filter(offer => isOfferAvailable(offer, clockNow)) }), [gamerPower, clockNow]);
   const currentCheapShark = useMemo(() => ({ ...cheapShark, offers: cheapShark.offers.filter(offer => isOfferAvailable(offer, clockNow)) }), [cheapShark, clockNow]);
-  const allValidGroups = useMemo(() => groupDuplicateOffers([...currentGamerPower.offers, ...currentCheapShark.offers]), [currentGamerPower.offers, currentCheapShark.offers]);
+  const currentEpicGames = useMemo(() => ({ ...epicGames, offers: epicGames.offers.filter(offer => isOfferAvailable(offer, clockNow)) }), [epicGames, clockNow]);
+  const allValidGroups = useMemo(() => groupDuplicateOffers([...currentGamerPower.offers, ...currentCheapShark.offers, ...currentEpicGames.offers]), [currentGamerPower.offers, currentCheapShark.offers, currentEpicGames.offers]);
   const groups = useMemo(() => sortOfferGroups(filterOfferGroups(allValidGroups, { query, category, platform }), sort),
     [allValidGroups, category, platform, query, sort]);
   const detailGroup = detailKey ? allValidGroups.find(group => group.key === detailKey) : undefined;
@@ -424,21 +440,21 @@ function App() {
         <div className="rail-block"><span className="rail-label">PLATFORMS</span>
           {platforms.map(item => <button key={item} className={platform === item ? 'selected' : ''} onClick={() => setPlatform(item)}><span className="platform-dot" /><span>{item}</span></button>)}
         </div>
-        <div className="rail-note"><span className="live-dot" />Live data from both providers</div>
+        <div className="rail-note"><span className="live-dot" />Live data from independent providers</div>
       </aside>
 
       <div className="store-content">
         <section className="welcome-strip">
-          <div><span className="section-kicker">YOUR NEXT FAVORITE STARTS HERE</span><h1>Good games.<br /><em>Better finds.</em></h1><p>Live giveaways and game deals from GamerPower and CheapShark.</p></div>
+          <div><span className="section-kicker">YOUR NEXT FAVORITE STARTS HERE</span><h1>Good games.<br /><em>Better finds.</em></h1><p>Live giveaways and game deals from GamerPower, CheapShark and Epic Games Store.</p></div>
           <div className="welcome-mark" aria-hidden="true"><div className="mark-ring ring-one" /><div className="mark-ring ring-two" /><span>F</span><b>FREE<br />TO PLAY</b></div>
         </section>
 
         {activeView === 'discover' && <>
         <section className="featured-section" aria-label="Featured spotlight">
-          <div className="section-bar"><div><span className="section-kicker">FEATURED FROM THE LIVE FEED</span><h2>{featured ? 'Spotlight' : 'Explore the feed'}</h2></div><span className="live-count"><i />{gamerPower.loading || cheapShark.loading ? 'Checking live sources' : `${allValidGroups.length} DISTINCT OFFERS`}</span></div>
-          {gamerPower.error && cheapShark.error && !featured
+          <div className="section-bar"><div><span className="section-kicker">FEATURED FROM THE LIVE FEED</span><h2>{featured ? 'Spotlight' : 'Explore the feed'}</h2></div><span className="live-count"><i />{gamerPower.loading || cheapShark.loading || epicGames.loading ? 'Checking live sources' : `${allValidGroups.length} DISTINCT OFFERS`}</span></div>
+          {gamerPower.error && cheapShark.error && epicGames.error && !featured
             ? <div className="feature-empty error"><h2>Live feed unavailable</h2><p>{gamerPower.error}</p><p>Retry controls and source status are below.</p></div>
-            : (gamerPower.loading || cheapShark.loading) && !featured
+            : (gamerPower.loading || cheapShark.loading || epicGames.loading) && !featured
               ? <div className="feature-empty"><div className="skeleton-art" /><div><span className="section-kicker">LOADING LIVE OFFERS</span><h2>Finding the next drop…</h2><p>Checking GamerPower for current giveaways.</p></div></div>
               : featured
                 ? <article className="feature-hero">
@@ -449,7 +465,7 @@ function App() {
                 : <div className="feature-empty"><div className="empty-emblem">F</div><div><span className="section-kicker">A GOOD PLACE TO START</span><h2>Discover something free.</h2><p>No current valid offer is available from the active sources.</p></div></div>}
         </section>
 
-        <DiscoveryShelves groups={allValidGroups} loading={gamerPower.loading || cheapShark.loading} onDetails={setDetailKey} priceHistory={personalData.priceObservations} isSaved={isSaved} isFollowed={isFollowed} onWishlist={toggleWishlist} onFollow={toggleFollowed} />
+        <DiscoveryShelves groups={allValidGroups} loading={gamerPower.loading || cheapShark.loading || epicGames.loading} onDetails={setDetailKey} priceHistory={personalData.priceObservations} isSaved={isSaved} isFollowed={isFollowed} onWishlist={toggleWishlist} onFollow={toggleFollowed} />
 
         <section id="offers" className="offers-section">
           <div className="section-bar"><div><span className="section-kicker">BROWSE THE DROP</span><h2>Find your next favorite</h2></div><span className="result-count">{groups.length} MATCHING GAMES / OFFERS</span></div>
@@ -459,21 +475,21 @@ function App() {
             <label className="sort-filter"><span>SORT BY</span><select aria-label="Sort offers" value={sort} onChange={event => setSort(event.target.value)}><option>Recommended</option><option>Title A–Z</option><option>Largest discount</option><option>Lowest price</option></select></label>
             <button className="clear-filters" onClick={clearFilters}>Clear filters</button>
           </div>
-          {(gamerPower.error || cheapShark.error) && <div className="feed-notice" role="status">{gamerPower.error && <>GamerPower is unavailable. </>}{cheapShark.error && <>CheapShark is unavailable. </>}See the source status below to retry; offers from other sources remain available.</div>}
+          {(gamerPower.error || cheapShark.error || epicGames.error) && <div className="feed-notice" role="status">{gamerPower.error && <>GamerPower is unavailable. </>}{cheapShark.error && <>CheapShark is unavailable. </>}{epicGames.error && <>Epic Games Store is unavailable. </>}See the source status below to retry; offers from other sources remain available.</div>}
           {groups.length > 0
             ? <div className="offer-grid">{groups.slice(0, 18).map(group => <OfferGroupCard key={group.key} group={group} onDetails={() => setDetailKey(group.key)} priceHistory={personalData.priceObservations} saved={isSaved(group.key)} followed={isFollowed(group.key)} onWishlist={() => toggleWishlist(group)} onFollow={() => toggleFollowed(group)} />)}</div>
-            : gamerPower.loading || cheapShark.loading
+            : gamerPower.loading || cheapShark.loading || epicGames.loading
               ? <div className="offer-empty" role="status">Loading live offers…</div>
               : <div className="offer-empty" role="status"><span className="empty-emblem">⌕</span><h3>No matching offers</h3><p>Try a different title or clear your filters.</p><button className="claim-button" onClick={clearFilters}>Clear search and filters</button></div>}
         </section></>}
 
-        {(activeView === 'wishlist' || activeView === 'followed') && <PersonalGamesPage view={activeView} entries={activeView === 'wishlist' ? personalData.wishlist : personalData.followed} groups={allValidGroups} waiting={gamerPower.loading || cheapShark.loading} unavailable={Boolean(gamerPower.error || cheapShark.error)} priceHistory={personalData.priceObservations} isSaved={isSaved} isFollowed={isFollowed} onDetails={setDetailKey} onWishlist={toggleWishlist} onFollow={toggleFollowed} onRemove={entry => removePersonalGame(activeView, entry)} />}
+        {(activeView === 'wishlist' || activeView === 'followed') && <PersonalGamesPage view={activeView} entries={activeView === 'wishlist' ? personalData.wishlist : personalData.followed} groups={allValidGroups} waiting={gamerPower.loading || cheapShark.loading || epicGames.loading} unavailable={Boolean(gamerPower.error || cheapShark.error || epicGames.error)} priceHistory={personalData.priceObservations} isSaved={isSaved} isFollowed={isFollowed} onDetails={setDetailKey} onWishlist={toggleWishlist} onFollow={toggleFollowed} onRemove={entry => removePersonalGame(activeView, entry)} />}
 
         {activeView === 'settings' && <SettingsPage enabled={personalData.notificationsEnabled} message={notificationMessage} storageAvailable={storageAvailable} onEnable={() => void enableNotifications()} onDisable={disableNotifications} onClear={clearLocalData} />}
 
         {activeView === 'steam-releases' && <SteamReleasesPage query={query} />}
 
-        <section className="sources-section" id="sources"><div className="section-bar"><div><span className="section-kicker">TRANSPARENT SOURCES</span><h2>Where offers come from</h2></div></div><ProviderPanel name="GamerPower" data={currentGamerPower} /><ProviderPanel name="CheapShark" data={currentCheapShark} /></section>
+        <section className="sources-section" id="sources"><div className="section-bar"><div><span className="section-kicker">TRANSPARENT SOURCES</span><h2>Where offers come from</h2></div></div><ProviderPanel name="GamerPower" data={currentGamerPower} /><ProviderPanel name="CheapShark" data={currentCheapShark} /><ProviderPanel name="Epic Games Store" data={currentEpicGames} /></section>
         <footer className="site-footer"><a className="brand" href="#top"><span className="logo">F</span>REE<span>LOOT</span></a><p>Offers come from third-party sources and can change or expire. Check the source before claiming.</p><span>FREELOOT © 2026</span></footer>
       </div>
     </main>

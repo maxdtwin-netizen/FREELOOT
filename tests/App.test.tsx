@@ -61,15 +61,55 @@ describe('FREELOOT offer discovery UI', () => {
   });
 
   it('fetches both live sources and displays CheapShark price and discount data', async () => {
-    vi.mocked(fetchProvider).mockImplementation(async name => ok(name === 'GamerPower' ? [game] : [deal]));
+    vi.mocked(fetchProvider).mockImplementation(async name => ok(name === 'GamerPower' ? [game] : name === 'CheapShark' ? [deal] : []));
     render(<App />);
     const section = discovery();
     expect(await within(section).findByText('Gamma Deal')).toBeInTheDocument();
     expect(within(section).getByText('$2.99')).toBeInTheDocument();
     expect(within(section).getByText('79% off')).toBeInTheDocument();
-    expect(fetchProvider).toHaveBeenCalledTimes(2);
+    expect(fetchProvider).toHaveBeenCalledTimes(3);
     expect(fetchProvider).toHaveBeenCalledWith('GamerPower', expect.any(AbortSignal));
     expect(fetchProvider).toHaveBeenCalledWith('CheapShark', expect.any(AbortSignal));
+    expect(fetchProvider).toHaveBeenCalledWith('Epic Games Store', expect.any(AbortSignal));
+  });
+
+  it('shows Epic My Time at Sandrock as a regional Free Promotion with its official link and claim window', async () => {
+    const sandrock: Offer = { ...game, id: 'epic-sandrock', title: 'My Time at Sandrock', source: 'Epic Games Store', category: 'Free Promotion', url: 'https://store.epicgames.com/p/my-time-at-sandrock', price: 'Free', startDate: '2026-12-17T16:00:00Z', endDate: '2026-12-18T16:00:00Z' };
+    vi.mocked(fetchProvider).mockImplementation(async name => name === 'Epic Games Store' ? { offers: [sandrock], checkedAt: Date.now(), region: 'PL' } : ok(name === 'GamerPower' ? [game] : []));
+    render(<App />);
+    const promotions = screen.getByRole('region', { name: 'Free Promotions' });
+    expect(await within(promotions).findByText('My Time at Sandrock')).toBeInTheDocument();
+    expect(within(promotions).getAllByText('FREE PROMOTION').length).toBeGreaterThanOrEqual(1);
+    expect(within(promotions).getByText(/Ends 2026-12-18T16:00:00Z/)).toBeInTheDocument();
+    expect(within(promotions).getAllByRole('link', { name: /View offer/ }).some(link => link.getAttribute('href') === 'https://store.epicgames.com/p/my-time-at-sandrock')).toBe(true);
+    expect(screen.getByText(/Region PL/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Free Games' }));
+    expect(within(discovery()).getByText('My Time at Sandrock')).toBeInTheDocument();
+  });
+
+  it('removes an Epic promotion as soon as its stated end time passes', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-17T17:00:00Z'));
+    const expiring: Offer = { ...game, id: 'epic-expiring', title: 'My Time at Sandrock', source: 'Epic Games Store', category: 'Free Promotion', url: 'https://store.epicgames.com/p/my-time-at-sandrock', endDate: '2026-12-17T17:00:02Z' };
+    vi.mocked(fetchProvider).mockImplementation(async name => ({ offers: name === 'Epic Games Store' ? [expiring] : [], checkedAt: Date.now() }));
+    render(<App />);
+    await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+    expect(screen.getAllByText('My Time at Sandrock').length).toBeGreaterThan(0);
+    await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+    expect(screen.queryAllByText('My Time at Sandrock')).toHaveLength(0);
+  });
+
+  it('keeps GamerPower and CheapShark offers visible when Epic fails', async () => {
+    vi.mocked(fetchProvider).mockImplementation(async name => {
+      if (name === 'Epic Games Store') throw new Error('Epic unavailable');
+      return ok(name === 'GamerPower' ? [game] : [deal]);
+    });
+    render(<App />);
+    expect(await within(discovery()).findByText('Alpha Quest')).toBeInTheDocument();
+    expect(within(discovery()).getByText('Gamma Deal')).toBeInTheDocument();
+    expect(await screen.findByText('Epic unavailable')).toBeInTheDocument();
+    expect(screen.getByText(/Epic Games Store is unavailable/)).toBeInTheDocument();
+    expect(screen.getAllByText('1 current offers loaded')).toHaveLength(2);
   });
 
   it('opens the separate Steam release view without changing provider requests', async () => {
@@ -81,7 +121,7 @@ describe('FREELOOT offer discovery UI', () => {
     expect(await screen.findByRole('heading', { name: 'New Free Releases' })).toBeInTheDocument();
     expect(await screen.findByText('No verified free releases in this period')).toBeInTheDocument();
     expect(steamFetch).toHaveBeenCalledWith('/.netlify/functions/steam-free-releases', expect.objectContaining({ headers: { Accept: 'application/json' } }));
-    expect(fetchProvider).toHaveBeenCalledTimes(2);
+    expect(fetchProvider).toHaveBeenCalledTimes(3);
   });
 
   it('filters expired offers from both providers before counts and featured selection', async () => {
@@ -91,7 +131,7 @@ describe('FREELOOT offer discovery UI', () => {
     const currentGame = { ...game, id: 'current-game', title: 'Current Game', endDate: '2026-01-02T00:00:00Z' };
     const inactiveDeal = { ...deal, id: 'inactive-deal', title: 'Inactive Deal', isOnSale: false };
     const currentDeal = { ...deal, id: 'current-deal', title: 'Current Deal', isOnSale: true };
-    vi.mocked(fetchProvider).mockImplementation(async name => ({ offers: name === 'GamerPower' ? [expiredGame, currentGame] : [inactiveDeal, currentDeal], checkedAt: Date.now() }));
+    vi.mocked(fetchProvider).mockImplementation(async name => ({ offers: name === 'GamerPower' ? [expiredGame, currentGame] : name === 'CheapShark' ? [inactiveDeal, currentDeal] : [], checkedAt: Date.now() }));
     render(<App />);
     await act(async () => { await Promise.resolve(); await Promise.resolve(); });
     const section = discovery();
@@ -107,7 +147,7 @@ describe('FREELOOT offer discovery UI', () => {
     const expired = { ...game, id: 'expired', title: 'Expired Only', endDate: '2000-01-01T00:00:00Z' };
     vi.mocked(fetchProvider).mockImplementation(async name => ({ offers: name === 'GamerPower' ? [expired] : [], checkedAt: 1000 }));
     render(<App />);
-    await screen.findByText(/No current offer confirms permanent free-to-keep ownership/);
+    await screen.findByText(/No permanent free-to-play games or current free-claim promotions/);
     expect(screen.queryByText('Expired Only')).not.toBeInTheDocument();
     expect(screen.getByText('No current giveaways found in the valid provider offers.')).toBeInTheDocument();
     expect(screen.getByText('No current best deals found in the valid provider offers.')).toBeInTheDocument();
@@ -116,7 +156,7 @@ describe('FREELOOT offer discovery UI', () => {
   it('deduplicates a free claim and paid deal while preserving both safe provider links', async () => {
     const freeClaim = { ...game, id: 'gp-portal', title: 'Portal 2 - Steam Key Giveaway', url: 'https://gamerpower.test/portal' };
     const paidDeal = { ...deal, id: 'cs-portal', title: 'PORTAL 2!', url: 'https://www.cheapshark.com/redirect?dealID=portal' };
-    vi.mocked(fetchProvider).mockImplementation(async name => ({ offers: name === 'GamerPower' ? [freeClaim] : [paidDeal], checkedAt: 1000 }));
+    vi.mocked(fetchProvider).mockImplementation(async name => ({ offers: name === 'GamerPower' ? [freeClaim] : name === 'CheapShark' ? [paidDeal] : [], checkedAt: 1000 }));
     render(<App />);
     const section = discovery();
     await within(section).findByText('Portal 2 - Steam Key Giveaway');
@@ -131,7 +171,7 @@ describe('FREELOOT offer discovery UI', () => {
   it('opens a game detail and comparison panel with available provider data and honest missing fields', async () => {
     const freeClaim = { ...game, id: 'gp-portal', title: 'Portal 2 - Steam Key Giveaway', url: 'https://gamerpower.test/portal' };
     const paidDeal = { ...deal, id: 'cs-portal', title: 'PORTAL 2!', url: 'https://www.cheapshark.com/redirect?dealID=portal' };
-    vi.mocked(fetchProvider).mockImplementation(async name => ({ offers: name === 'GamerPower' ? [freeClaim] : [paidDeal], checkedAt: 1000 }));
+    vi.mocked(fetchProvider).mockImplementation(async name => ({ offers: name === 'GamerPower' ? [freeClaim] : name === 'CheapShark' ? [paidDeal] : [], checkedAt: 1000 }));
     render(<App />);
     const section = discovery();
     await within(section).findByText('Portal 2 - Steam Key Giveaway');
@@ -155,7 +195,7 @@ describe('FREELOOT offer discovery UI', () => {
     vi.setSystemTime(new Date('2026-01-01T00:00:00Z'));
     const expiringFree = { ...game, id: 'gp-expiring', title: 'Portal 2 - Steam Key Giveaway', endDate: '2026-01-01T00:00:01.000Z' };
     const activeDeal = { ...deal, id: 'cs-active', title: 'Portal 2' };
-    vi.mocked(fetchProvider).mockImplementation(async name => ({ offers: name === 'GamerPower' ? [expiringFree] : [activeDeal], checkedAt: Date.now() }));
+    vi.mocked(fetchProvider).mockImplementation(async name => ({ offers: name === 'GamerPower' ? [expiringFree] : name === 'CheapShark' ? [activeDeal] : [], checkedAt: Date.now() }));
     render(<App />);
     const section = discovery();
     await act(async () => { await Promise.resolve(); await Promise.resolve(); });
@@ -187,6 +227,7 @@ describe('FREELOOT offer discovery UI', () => {
     vi.setSystemTime(new Date('2026-01-01T00:00:00Z'));
     let gamerPowerAttempt = 0;
     vi.mocked(fetchProvider).mockImplementation(async name => {
+      if (name === 'Epic Games Store') return { offers: [], checkedAt: Date.now() };
       if (name === 'CheapShark') return { offers: [], checkedAt: Date.now() };
       if (gamerPowerAttempt++ === 0) throw new ProviderRequestError('Rate limited', 429, 2000);
       return { offers: [game], checkedAt: Date.now() };
@@ -200,12 +241,13 @@ describe('FREELOOT offer discovery UI', () => {
     expect(screen.getByRole('button', { name: 'Retry GamerPower' })).toBeEnabled();
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Retry GamerPower' })); await Promise.resolve(); await Promise.resolve(); });
     expect(within(discovery()).getByText('Alpha Quest')).toBeInTheDocument();
-    expect(fetchProvider).toHaveBeenCalledTimes(3);
+    expect(fetchProvider).toHaveBeenCalledTimes(4);
   });
 
   it('isolates GamerPower failure from CheapShark and recovers GamerPower on retry', async () => {
     let gamerPowerAttempt = 0;
     vi.mocked(fetchProvider).mockImplementation(async name => {
+      if (name === 'Epic Games Store') return ok([]);
       if (name === 'CheapShark') return ok([deal]);
       if (gamerPowerAttempt++ === 0) throw new Error('GamerPower temporary error');
       return ok([game]);
@@ -221,6 +263,7 @@ describe('FREELOOT offer discovery UI', () => {
   it('isolates CheapShark failure while GamerPower offers remain visible and retryable', async () => {
     let cheapSharkAttempt = 0;
     vi.mocked(fetchProvider).mockImplementation(async name => {
+      if (name === 'Epic Games Store') return ok([]);
       if (name === 'GamerPower') return ok([game]);
       if (cheapSharkAttempt++ === 0) throw new Error('CheapShark temporary error');
       return ok([deal]);
@@ -234,7 +277,7 @@ describe('FREELOOT offer discovery UI', () => {
   });
 
   it('renders safe external link attributes and offer URLs', async () => {
-    vi.mocked(fetchProvider).mockImplementation(async name => ok(name === 'GamerPower' ? [game] : [deal]));
+    vi.mocked(fetchProvider).mockImplementation(async name => ok(name === 'GamerPower' ? [game] : name === 'CheapShark' ? [deal] : []));
     render(<App />);
     const section = discovery();
     await within(section).findByText('Alpha Quest');
@@ -251,7 +294,7 @@ describe('FREELOOT offer discovery UI', () => {
   });
 
   it('keeps other discovery sections visible when Free Games has no confirmed permanent offers', async () => {
-    vi.mocked(fetchProvider).mockImplementation(async name => ok(name === 'GamerPower' ? [game] : [deal]));
+    vi.mocked(fetchProvider).mockImplementation(async name => ok(name === 'GamerPower' ? [game] : name === 'CheapShark' ? [deal] : []));
     render(<App />);
     await within(discovery()).findByText('Alpha Quest');
     fireEvent.change(screen.getByLabelText('Search offers'), { target: { value: 'stale search' } });
@@ -260,7 +303,7 @@ describe('FREELOOT offer discovery UI', () => {
     expect(screen.getByLabelText('Search offers')).toHaveValue('');
     expect(within(discovery()).getByLabelText('Platform')).toHaveValue('All platforms');
     const freeSection = screen.getByRole('region', { name: 'Free Games' });
-    expect(within(freeSection).getByText(/No current offer confirms permanent free-to-keep ownership/)).toBeInTheDocument();
+    expect(within(freeSection).getByText(/No permanent free-to-play games or current free-claim promotions/)).toBeInTheDocument();
     expect(within(screen.getByRole('region', { name: 'Giveaways' })).getByText('Alpha Quest')).toBeInTheDocument();
     expect(within(screen.getByRole('region', { name: 'Best Deals' })).getByText('Gamma Deal')).toBeInTheDocument();
     expect(within(discovery()).getByText('No matching offers')).toBeInTheDocument();
