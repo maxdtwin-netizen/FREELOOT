@@ -417,10 +417,10 @@ function App() {
       <a className="brand" href="#top" aria-label="FREELOOT home"><span className="logo">F</span>REE<span>LOOT</span></a>
       <nav className="main-nav" aria-label="Main navigation">
         <a className={activeView === 'discover' ? 'active' : ''} href="#offers" onClick={() => navigate('discover')}>Discover</a>
-        <button onClick={() => browseCategory('Free Game')}>Free Games</button>
+        <button onClick={() => browseCategory('Free Game')}>Free Epic Games</button>
         <button onClick={() => browseCategory('Giveaway')}>Giveaways</button>
         <button onClick={() => browseCategory('Discount')}>Deals</button>
-        <button className={activeView === 'steam-releases' ? 'active' : ''} onClick={() => navigate('steam-releases')}>New Free</button>
+        <button className={activeView === 'steam-releases' ? 'active' : ''} onClick={() => navigate('steam-releases')}>New Steam Free Games</button>
         <button className={activeView === 'wishlist' ? 'active' : ''} onClick={() => navigate('wishlist')}>Wishlist{personalData.wishlist.length > 0 && <small>{personalData.wishlist.length}</small>}</button>
         <button className={activeView === 'followed' ? 'active' : ''} onClick={() => navigate('followed')}>Followed{personalData.followed.length > 0 && <small>{personalData.followed.length}</small>}</button>
         <button className={activeView === 'settings' ? 'active' : ''} onClick={() => navigate('settings')}>Settings</button>

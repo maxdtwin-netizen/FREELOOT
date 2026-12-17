@@ -83,7 +83,7 @@ describe('FREELOOT offer discovery UI', () => {
     expect(within(promotions).getByText(/Ends 2026-12-18T16:00:00Z/)).toBeInTheDocument();
     expect(within(promotions).getAllByRole('link', { name: /View offer/ }).some(link => link.getAttribute('href') === 'https://store.epicgames.com/p/my-time-at-sandrock')).toBe(true);
     expect(screen.getByText(/Region PL/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Free Games' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Free Epic Games' }));
     expect(within(discovery()).getByText('My Time at Sandrock')).toBeInTheDocument();
   });
 
@@ -117,7 +117,7 @@ describe('FREELOOT offer discovery UI', () => {
     const steamFetch = vi.fn().mockResolvedValue({ ok: true, status: 200, headers: { get: () => null }, json: async () => ({ releases: [], checkedAt: 1000 }) });
     vi.stubGlobal('fetch', steamFetch);
     render(<App />);
-    fireEvent.click(screen.getByRole('button', { name: 'New Free' }));
+    fireEvent.click(screen.getByRole('button', { name: 'New Steam Free Games' }));
     expect(await screen.findByRole('heading', { name: 'New Free Releases' })).toBeInTheDocument();
     expect(await screen.findByText('No verified free releases in this period')).toBeInTheDocument();
     expect(steamFetch).toHaveBeenCalledWith('/.netlify/functions/steam-free-releases', expect.objectContaining({ headers: { Accept: 'application/json' } }));
@@ -299,7 +299,7 @@ describe('FREELOOT offer discovery UI', () => {
     await within(discovery()).findByText('Alpha Quest');
     fireEvent.change(screen.getByLabelText('Search offers'), { target: { value: 'stale search' } });
     fireEvent.change(within(discovery()).getByLabelText('Platform'), { target: { value: 'PlayStation' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Free Games' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Free Epic Games' }));
     expect(screen.getByLabelText('Search offers')).toHaveValue('');
     expect(within(discovery()).getByLabelText('Platform')).toHaveValue('All platforms');
     const freeSection = screen.getByRole('region', { name: 'Free Games' });
